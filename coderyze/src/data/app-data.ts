@@ -24,6 +24,98 @@ export interface LeaderboardEntry {
   change: number;
 }
 
+const problems: Problem[] = [
+  {
+    id: 1,
+    title: 'Two Sum',
+    difficulty: 'easy',
+    topic: 'Arrays',
+    acceptance: '48%',
+    status: 'solved',
+    description: 'Given an array of integers `nums` and an integer `target`, return indices of the two numbers such that they add up to `target`.',
+    examples: [
+      { input: 'nums = [2,7,11,15], target = 9', output: '[0,1]', explanation: 'Because nums[0] + nums[1] == 9, we return [0, 1].' },
+      { input: 'nums = [3,2,4], target = 6', output: '[1,2]' },
+      { input: 'nums = [3,3], target = 6', output: '[0,1]' },
+    ],
+    constraints: ['2 <= nums.length <= 10^4', '-10^9 <= nums[i] <= 10^9', '-10^9 <= target <= 10^9', 'Only one valid answer exists.'],
+    hints: ['A brute force nested loop is simple but slow.', 'Use a hash map to track seen values and indices.'],
+  },
+  {
+    id: 2,
+    title: 'Valid Parentheses',
+    difficulty: 'easy',
+    topic: 'Stack',
+    acceptance: '42%',
+    status: 'solved',
+    description: 'Determine whether a given string containing parentheses is valid.',
+    examples: [
+      { input: 's = "()"', output: 'true' },
+      { input: 's = "([)]"', output: 'false' },
+    ],
+    constraints: ['1 <= s.length <= 10^4', 's consists only of parentheses characters.'],
+    hints: ['Use a stack or counter to track open brackets.'],
+  },
+  {
+    id: 3,
+    title: 'Longest Substring Without Repeating Characters',
+    difficulty: 'medium',
+    topic: 'Sliding Window',
+    acceptance: '33%',
+    status: 'todo',
+    description: 'Find the length of the longest substring without repeating characters.',
+    examples: [
+      { input: 's = "abcabcbb"', output: '3' },
+      { input: 's = "bbbbb"', output: '1' },
+    ],
+    constraints: ['0 <= s.length <= 5 * 10^4', 's consists of English letters, digits, symbols and spaces.'],
+    hints: ['Sliding window with a hash set is an efficient approach.'],
+  },
+  {
+    id: 4,
+    title: 'Median of Two Sorted Arrays',
+    difficulty: 'hard',
+    topic: 'Binary Search',
+    acceptance: '35%',
+    status: 'todo',
+    description: 'Find the median of two sorted arrays with optimal time complexity.',
+    examples: [
+      { input: 'nums1 = [1,3], nums2 = [2]', output: '2.00000' },
+      { input: 'nums1 = [1,2], nums2 = [3,4]', output: '2.50000' },
+    ],
+    constraints: ['Arrays are sorted in non-decreasing order.', 'Complexity target: O(log(m+n)).'],
+    hints: ['Think in terms of partitioning the arrays.'],
+  },
+  {
+    id: 5,
+    title: 'Merge Two Sorted Lists',
+    difficulty: 'easy',
+    topic: 'Linked List',
+    acceptance: '60%',
+    status: 'solved',
+    description: 'Merge two sorted linked lists into one sorted linked list.',
+    examples: [
+      { input: 'list1 = [1,2,4], list2 = [1,3,4]', output: '[1,1,2,3,4,4]' },
+    ],
+    constraints: ['The number of nodes in both lists is in the range [0, 50].'],
+    hints: ['Compare the heads and recurse or iterate.'],
+  },
+  {
+    id: 6,
+    title: 'Maximum Subarray',
+    difficulty: 'medium',
+    topic: 'Dynamic Programming',
+    acceptance: '50%',
+    status: 'attempted',
+    description: 'Find the contiguous subarray with the largest sum.',
+    examples: [
+      { input: 'nums = [-2,1,-3,4,-1,2,1,-5,4]', output: '6' },
+    ],
+    constraints: ['1 <= nums.length <= 10^5', '-10^4 <= nums[i] <= 10^4'],
+    hints: ["Kadane's algorithm is ideal here."],
+  },
+];
+
 export const appData = {
   user: {
     name: 'Alex',
@@ -39,97 +131,7 @@ export const appData = {
     { href: '/contests', label: 'Contests' },
     { href: '/leaderboard', label: 'Leaderboard' },
   ],
-  problems: [
-    {
-      id: 1,
-      title: 'Two Sum',
-      difficulty: 'easy',
-      topic: 'Arrays',
-      acceptance: '48%',
-      status: 'solved',
-      description: 'Given an array of integers `nums` and an integer `target`, return indices of the two numbers such that they add up to `target`.',
-      examples: [
-        { input: 'nums = [2,7,11,15], target = 9', output: '[0,1]', explanation: 'Because nums[0] + nums[1] == 9, we return [0, 1].' },
-        { input: 'nums = [3,2,4], target = 6', output: '[1,2]' },
-        { input: 'nums = [3,3], target = 6', output: '[0,1]' },
-      ],
-      constraints: ['2 <= nums.length <= 10^4', '-10^9 <= nums[i] <= 10^9', '-10^9 <= target <= 10^9', 'Only one valid answer exists.'],
-      hints: ['A brute force nested loop is simple but slow.', 'Use a hash map to track seen values and indices.'],
-    },
-    {
-      id: 2,
-      title: 'Valid Parentheses',
-      difficulty: 'easy',
-      topic: 'Stack',
-      acceptance: '42%',
-      status: 'solved',
-      description: 'Determine whether a given string containing parentheses is valid.',
-      examples: [
-        { input: 's = "()"', output: 'true' },
-        { input: 's = "([)]"', output: 'false' },
-      ],
-      constraints: ['1 <= s.length <= 10^4', 's consists only of parentheses characters.'],
-      hints: ['Use a stack or counter to track open brackets.'],
-    },
-    {
-      id: 3,
-      title: 'Longest Substring Without Repeating Characters',
-      difficulty: 'medium',
-      topic: 'Sliding Window',
-      acceptance: '33%',
-      status: 'todo',
-      description: 'Find the length of the longest substring without repeating characters.',
-      examples: [
-        { input: 's = "abcabcbb"', output: '3' },
-        { input: 's = "bbbbb"', output: '1' },
-      ],
-      constraints: ['0 <= s.length <= 5 * 10^4', 's consists of English letters, digits, symbols and spaces.'],
-      hints: ['Sliding window with a hash set is an efficient approach.'],
-    },
-    {
-      id: 4,
-      title: 'Median of Two Sorted Arrays',
-      difficulty: 'hard',
-      topic: 'Binary Search',
-      acceptance: '35%',
-      status: 'todo',
-      description: 'Find the median of two sorted arrays with optimal time complexity.',
-      examples: [
-        { input: 'nums1 = [1,3], nums2 = [2]', output: '2.00000' },
-        { input: 'nums1 = [1,2], nums2 = [3,4]', output: '2.50000' },
-      ],
-      constraints: ['Arrays are sorted in non-decreasing order.', 'Complexity target: O(log(m+n)).'],
-      hints: ['Think in terms of partitioning the arrays.'],
-    },
-    {
-      id: 5,
-      title: 'Merge Two Sorted Lists',
-      difficulty: 'easy',
-      topic: 'Linked List',
-      acceptance: '60%',
-      status: 'solved',
-      description: 'Merge two sorted linked lists into one sorted linked list.',
-      examples: [
-        { input: 'list1 = [1,2,4], list2 = [1,3,4]', output: '[1,1,2,3,4,4]' },
-      ],
-      constraints: ['The number of nodes in both lists is in the range [0, 50].'],
-      hints: ['Compare the heads and recurse or iterate.'],
-    },
-    {
-      id: 6,
-      title: 'Maximum Subarray',
-      difficulty: 'medium',
-      topic: 'Dynamic Programming',
-      acceptance: '50%',
-      status: 'attempted',
-      description: 'Find the contiguous subarray with the largest sum.',
-      examples: [
-        { input: 'nums = [-2,1,-3,4,-1,2,1,-5,4]', output: '6' },
-      ],
-      constraints: ['1 <= nums.length <= 10^5', '-10^4 <= nums[i] <= 10^4'],
-      hints: ["Kadane's algorithm is ideal here."],
-    },
-  ],
+  problems,
   recommendedProblems: [
     { id: 1, title: 'Two Sum', difficulty: 'easy', topic: 'Arrays', acceptance: '48%' },
     { id: 2, title: 'Valid Parentheses', difficulty: 'easy', topic: 'Stack', acceptance: '42%' },
@@ -231,4 +233,4 @@ export const appData = {
 } as const;
 
 export const getProblemById = (id: string | number) =>
-  appData.problems.find((problem) => problem.id === Number(id));
+  problems.find((problem) => problem.id === Number(id));

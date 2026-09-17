@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
+import Editor from '@monaco-editor/react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import {
@@ -26,10 +27,32 @@ import {
 } from 'lucide-react';
 import { getProblemById } from '@/data/app-data';
 
-const defaultCode = `function twoSum(nums: number[], target: number): number[] {
+const defaultCodeTemplates: Record<string, string> = {
+  typescript: `function twoSum(nums: number[], target: number): number[] {
   // Write your solution here
   return [];
-}`;
+}`,
+  javascript: `function twoSum(nums, target) {
+  // Write your solution here
+  return [];
+}`,
+  python: `def two_sum(nums, target):
+    # Write your solution here
+    return []`,
+  java: `class Solution {
+    public int[] twoSum(int[] nums, int target) {
+        // Write your solution here
+        return new int[]{};
+    }
+}`,
+  cpp: `class Solution {
+public:
+    vector<int> twoSum(vector<int>& nums, int target) {
+        // Write your solution here
+        return {};
+    }
+};`,
+};
 
 const difficultyColors = {
   easy: "bg-success-soft text-difficulty-easy",
@@ -40,6 +63,13 @@ const difficultyColors = {
 export default function ProblemSolve() {
   const { id } = useParams();
   const problemData = getProblemById(id ?? '1') ?? getProblemById(1);
+
+  const [language, setLanguage] = useState("typescript");
+  const [code, setCode] = useState(defaultCodeTemplates["typescript"]);
+  const [activeTab, setActiveTab] = useState("description");
+  const [showHints, setShowHints] = useState(false);
+  const [output, setOutput] = useState<string | null>(null);
+  const [isRunning, setIsRunning] = useState(false);
 
   if (!problemData) {
     return (
@@ -55,12 +85,10 @@ export default function ProblemSolve() {
     );
   }
 
-  const [code, setCode] = useState(defaultCode);
-  const [language, setLanguage] = useState("typescript");
-  const [activeTab, setActiveTab] = useState("description");
-  const [showHints, setShowHints] = useState(false);
-  const [output, setOutput] = useState<string | null>(null);
-  const [isRunning, setIsRunning] = useState(false);
+  const handleLanguageChange = (value: string) => {
+    setLanguage(value);
+    setCode(defaultCodeTemplates[value]);
+  };
 
   const handleRun = () => {
     setIsRunning(true);
@@ -236,7 +264,7 @@ export default function ProblemSolve() {
         <div className="flex w-1/2 flex-col">
           {/* Editor Header */}
           <div className="flex h-12 items-center justify-between border-b border-border-subtle bg-card px-4">
-            <Select value={language} onValueChange={setLanguage}>
+            <Select value={language} onValueChange={handleLanguageChange}>
               <SelectTrigger className="w-[160px] h-8">
                 <SelectValue />
               </SelectTrigger>
@@ -248,7 +276,7 @@ export default function ProblemSolve() {
                 <SelectItem value="cpp">C++</SelectItem>
               </SelectContent>
             </Select>
-            <Button variant="ghost" size="sm" onClick={() => setCode(defaultCode)}>
+            <Button variant="ghost" size="sm" onClick={() => setCode(defaultCodeTemplates[language])}>
               <RotateCcw className="mr-2 h-4 w-4" />
               Reset
             </Button>
@@ -256,11 +284,18 @@ export default function ProblemSolve() {
 
           {/* Code Editor */}
           <div className="flex-1 overflow-hidden">
-            <textarea
+            <Editor
+              height="100%"
+              language={language}
               value={code}
-              onChange={(e) => setCode(e.target.value)}
-              className="h-full w-full resize-none bg-code-bg p-4 font-mono text-sm focus:outline-none"
-              spellCheck={false}
+              onChange={(value) => setCode(value ?? "")}
+              theme="vs-dark"
+              options={{
+                minimap: { enabled: false },
+                fontSize: 14,
+                automaticLayout: true,
+                scrollBeyondLastLine: false,
+              }}
             />
           </div>
 
