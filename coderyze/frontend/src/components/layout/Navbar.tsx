@@ -1,16 +1,20 @@
 import { Link, useLocation } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
-import { Code2, Menu, X } from 'lucide-react';
+import { Code2, LogOut, Menu, X } from 'lucide-react';
 import { useState } from 'react';
 import { cn } from '@/lib/utils';
-import { appData } from '@/data/app-data';
+import { useAuth } from '@/contexts/AuthContext';
 
-const navLinks = appData.navLinks;
+const navLinks = [
+  { href: '/problems', label: 'Problems' },
+  { href: '/contests', label: 'Contests' },
+  { href: '/leaderboard', label: 'Leaderboard' },
+];
 
 export function Navbar() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const location = useLocation();
-  const isLanding = location.pathname === '/';
+  const { user, logout } = useAuth();
 
   return <header className="sticky top-0 z-50 w-full border-b border-border-subtle bg-background/80 backdrop-blur-md">
       <div className="container flex h-16 items-center justify-between">
@@ -30,16 +34,14 @@ export function Navbar() {
 
         {/* Desktop Auth Buttons */}
         <div className="hidden items-center gap-3 md:flex">
-          {isLanding ? <>
-              <Button variant="ghost" asChild>
-                <Link to="/dashboard">Sign In</Link>
-              </Button>
-              <Button asChild>
-                <Link to="/dashboard">Get Started</Link>
-              </Button>
-            </> : <Button variant="soft" asChild>
-              <Link to="/dashboard">Dashboard</Link>
-            </Button>}
+          {user ? <>
+            <span className="text-sm font-medium">{user.name}</span>
+            <Button variant="ghost" size="icon" aria-label="Log out" onClick={logout}><LogOut className="h-4 w-4" /></Button>
+            <Button variant="soft" asChild><Link to="/dashboard">Dashboard</Link></Button>
+          </> : <>
+            <Button variant="ghost" asChild><Link to="/login">Sign In</Link></Button>
+            <Button asChild><Link to="/register">Get Started</Link></Button>
+          </>}
         </div>
 
         {/* Mobile Menu Button */}
@@ -55,12 +57,10 @@ export function Navbar() {
                 {link.label}
               </Link>)}
             <div className="mt-2 flex flex-col gap-2 border-t border-border-subtle pt-4">
-              <Button variant="outline" asChild>
-                <Link to="/dashboard">Sign In</Link>
-              </Button>
-              <Button asChild>
-                <Link to="/dashboard">Get Started</Link>
-              </Button>
+              {user ? <Button variant="outline" onClick={logout}><LogOut className="mr-2 h-4 w-4" />Log out</Button> : <>
+                <Button variant="outline" asChild><Link to="/login">Sign In</Link></Button>
+                <Button asChild><Link to="/register">Get Started</Link></Button>
+              </>}
             </div>
           </nav>
         </div>}

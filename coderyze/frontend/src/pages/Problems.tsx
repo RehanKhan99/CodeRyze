@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Navbar } from '@/components/layout/Navbar';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -11,12 +12,11 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Badge } from '@/components/ui/badge';
-import { CheckCircle2, Circle, Code2, Search } from 'lucide-react';
-import { appData } from '@/data/app-data';
+import { ChevronLeft, ChevronRight, Circle, Code2, Search } from 'lucide-react';
+import { apiFetch } from '@/lib/api';
+import type { ProblemListResponse } from '@/types/api';
 
-const problems = appData.problems;
-
-const topics = ["All Topics", "Arrays", "Linked List", "Stack", "Dynamic Programming", "Binary Search", "BFS", "Backtracking", "Two Pointers", "Sliding Window"];
+const topics = ["All Topics", "Arrays", "Arrays and Hashing", "Linked List", "Stack", "Dynamic Programming", "Binary Search", "BFS", "Backtracking", "Two Pointers", "Sliding Window"];
 
 const difficultyColors = {
   easy: "bg-success-soft text-difficulty-easy",
@@ -25,31 +25,45 @@ const difficultyColors = {
 };
 
 const statusIcons = {
-  solved: <CheckCircle2 className="h-5 w-5 text-success" />,
-  attempted: <Circle className="h-5 w-5 text-accent fill-accent/20" />,
   todo: <Circle className="h-5 w-5 text-muted-foreground" />,
 };
+
+const pageSize = 20;
 
 export default function Problems() {
   const [search, setSearch] = useState("");
   const [difficulty, setDifficulty] = useState("all");
   const [topic, setTopic] = useState("All Topics");
   const [status, setStatus] = useState("all");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [page, setPage] = useState(1);
 
-  const filteredProblems = problems.filter((problem) => {
-    const matchesSearch = problem.title.toLowerCase().includes(search.toLowerCase());
-    const matchesDifficulty = difficulty === "all" || problem.difficulty === difficulty;
-    const matchesTopic = topic === "All Topics" || problem.topic === topic;
-    const matchesStatus = status === "all" || problem.status === status;
-    return matchesSearch && matchesDifficulty && matchesTopic && matchesStatus;
+  useEffect(() => {
+    const timeout = window.setTimeout(() => setDebouncedSearch(search), 300);
+    return () => window.clearTimeout(timeout);
+  }, [search]);
+
+  const { data, isLoading, isError, error, refetch } = useQuery({
+    queryKey: ["problems", debouncedSearch, difficulty, topic, page],
+    queryFn: () => {
+      const params = new URLSearchParams({ page: String(page), page_size: String(pageSize) });
+      if (debouncedSearch) params.set("search", debouncedSearch);
+      if (difficulty !== "all") params.set("difficulty", difficulty);
+      if (topic !== "All Topics") params.set("topic", topic);
+      return apiFetch<ProblemListResponse>(`/api/problems?${params.toString()}`);
+    },
+    placeholderData: keepPreviousData,
   });
 
+  const problems = data?.items ?? [];
+  const total = data?.total ?? 0;
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const stats = {
-    total: problems.length,
-    solved: problems.filter((p) => p.status === "solved").length,
-    easy: problems.filter((p) => p.difficulty === "easy").length,
-    medium: problems.filter((p) => p.difficulty === "medium").length,
-    hard: problems.filter((p) => p.difficulty === "hard").length,
+    total,
+    solved: 0,
+    easy: problems.filter((problem) => problem.difficulty === "easy").length,
+    medium: problems.filter((problem) => problem.difficulty === "medium").length,
+    hard: problems.filter((problem) => problem.difficulty === "hard").length,
   };
 
   return (
@@ -96,11 +110,17 @@ export default function Problems() {
               aria-label="Search problems"
               placeholder="Search problems..."
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(1);
+              }}
               className="pl-10"
             />
           </div>
-          <Select value={difficulty} onValueChange={setDifficulty}>
+          <Select value={difficulty} onValueChange={(value) => {
+            setDifficulty(value);
+            setPage(1);
+          }}>
             <SelectTrigger className="w-[140px]">
               <SelectValue placeholder="Difficulty" />
             </SelectTrigger>
@@ -111,7 +131,10 @@ export default function Problems() {
               <SelectItem value="hard">Hard</SelectItem>
             </SelectContent>
           </Select>
-          <Select value={topic} onValueChange={setTopic}>
+          <Select value={topic} onValueChange={(value) => {
+            setTopic(value);
+            setPage(1);
+          }}>
             <SelectTrigger className="w-[180px]">
               <SelectValue placeholder="Topic" />
             </SelectTrigger>
@@ -123,7 +146,10 @@ export default function Problems() {
               ))}
             </SelectContent>
           </Select>
-          <Select value={status} onValueChange={setStatus}>
+          <Select value={status} onValueChange={(value) => {
+            setStatus(value);
+            setPage(1);
+          }}>
             <SelectTrigger className="w-[140px]">
               <SelectValue placeholder="Status" />
             </SelectTrigger>
@@ -146,14 +172,24 @@ export default function Problems() {
             <span>Acceptance</span>
           </div>
           <div className="divide-y divide-border-subtle">
-            {filteredProblems.map((problem) => (
+            {isLoading && !data
+              ? Array.from({ length: 5 }, (_, index) => (
+                <div key={index} className="flex animate-pulse flex-col gap-3 p-4 md:grid md:grid-cols-[50px_1fr_120px_150px_100px] md:items-center md:gap-4">
+                  <div className="h-5 w-5 rounded-full bg-muted" />
+                  <div className="h-5 w-2/3 rounded bg-muted" />
+                  <div className="h-6 w-16 rounded bg-muted" />
+                  <div className="h-4 w-24 rounded bg-muted" />
+                  <div className="h-4 w-12 rounded bg-muted" />
+                </div>
+              ))
+              : problems.map((problem) => (
               <Link
                 key={problem.id}
-                to={`/problem/${problem.id}`}
+                to={`/problem/${problem.slug}`}
                 className="flex flex-col gap-3 p-4 transition-colors hover:bg-secondary/50 md:grid md:grid-cols-[50px_1fr_120px_150px_100px] md:items-center md:gap-4"
               >
                 <div className="flex items-center gap-3 md:block">
-                  {statusIcons[problem.status]}
+                  {statusIcons.todo}
                 </div>
                 <div>
                   <span className="font-medium">{problem.title}</span>
@@ -173,14 +209,23 @@ export default function Problems() {
                   {problem.topic}
                 </div>
                 <div className="hidden text-sm text-muted-foreground md:block">
-                  {problem.acceptance}
+                  {Math.round(problem.acceptance_rate * 100)}%
                 </div>
               </Link>
-            ))}
+              ))}
           </div>
         </div>
 
-        {filteredProblems.length === 0 && (
+        {isError && (
+          <div className="mt-8 text-center">
+            <p className="text-destructive">{error instanceof Error ? error.message : "Unable to load problems."}</p>
+            <Button variant="outline" className="mt-4" onClick={() => refetch()}>
+              Try Again
+            </Button>
+          </div>
+        )}
+
+        {!isLoading && !isError && problems.length === 0 && (
           <div className="mt-8 text-center">
             <p className="text-muted-foreground">No problems match your filters.</p>
             <Button
@@ -194,6 +239,32 @@ export default function Problems() {
               }}
             >
               Clear Filters
+            </Button>
+          </div>
+        )}
+
+        {!isError && total > 0 && (
+          <div className="mt-6 flex items-center justify-center gap-4">
+            <Button
+              variant="outline"
+              size="icon"
+              aria-label="Previous page"
+              disabled={page === 1}
+              onClick={() => setPage((currentPage) => Math.max(1, currentPage - 1))}
+            >
+              <ChevronLeft className="h-4 w-4" />
+            </Button>
+            <span className="text-sm text-muted-foreground">
+              Page {page} of {totalPages}
+            </span>
+            <Button
+              variant="outline"
+              size="icon"
+              aria-label="Next page"
+              disabled={page >= totalPages}
+              onClick={() => setPage((currentPage) => Math.min(totalPages, currentPage + 1))}
+            >
+              <ChevronRight className="h-4 w-4" />
             </Button>
           </div>
         )}

@@ -1,10 +1,9 @@
 import { Navbar } from '@/components/layout/Navbar';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { appData, type LeaderboardEntry } from '@/data/app-data';
+import { useQuery } from '@tanstack/react-query';
+import { apiFetch } from '@/lib/api';
+import type { LeaderboardEntry, LeaderboardResponse } from '@/types/api';
 import { Crown, Flame, Medal, TrendingUp, Trophy, Users } from 'lucide-react';
-
-const globalLeaderboard = appData.leaderboard.global;
-const weeklyLeaderboard = appData.leaderboard.weekly;
 
 const getRankBadge = (rank: number) => {
   if (rank === 1) return <Crown className="h-5 w-5 text-yellow-500" />;
@@ -76,6 +75,17 @@ const LeaderboardTable = ({ data }: { data: readonly LeaderboardEntry[] }) => (
 );
 
 export default function Leaderboard() {
+  const { data, isLoading, isError, error } = useQuery({
+    queryKey: ["leaderboard"],
+    queryFn: () => apiFetch<LeaderboardResponse>("/api/leaderboard"),
+  });
+
+  if (isLoading) return <div className="flex min-h-screen items-center justify-center text-muted-foreground">Loading leaderboard...</div>;
+  if (isError || !data) return <div className="flex min-h-screen items-center justify-center text-destructive">{error instanceof Error ? error.message : "Unable to load leaderboard."}</div>;
+
+  const globalLeaderboard = data.global_entries;
+  const weeklyLeaderboard = data.weekly_entries;
+
   return (
     <div className="min-h-screen bg-background">
       <Navbar />

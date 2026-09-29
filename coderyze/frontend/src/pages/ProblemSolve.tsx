@@ -1,7 +1,7 @@
-import { useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import Editor from '@monaco-editor/react';
-import ts from 'typescript';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import {
@@ -26,15 +26,15 @@ import {
   Send,
   Settings,
 } from 'lucide-react';
-import { getProblemById } from '@/data/app-data';
-
-const defaultCodeTemplates: Record<string, string> = {
-  typescript: `// Your code goes here`,
-  javascript: `// Your code goes here`,
-  python: `# Your code goes here`,
-  java: `// Your code goes here`,
-  cpp: `// Your code goes here`,
-};
+import { apiFetch } from '@/lib/api';
+import { useAuth } from '@/contexts/AuthContext';
+import type {
+  ProblemDetail,
+  RunResponse,
+  Submission,
+  SubmissionCreated,
+  TemplateLanguage,
+} from '@/types/api';
 
 const difficultyColors = {
   easy: "bg-success-soft text-difficulty-easy",
@@ -42,36 +42,108 @@ const difficultyColors = {
   hard: "bg-destructive/10 text-difficulty-hard",
 };
 
-const prepareRemoteCode = (source: string, language: string) => {
-  if (language !== "typescript") {
-    return { language, code: source };
-  }
-
-  return {
-    language: "javascript",
-    code: ts.transpileModule(source, {
-      compilerOptions: { module: ts.ModuleKind.None, target: ts.ScriptTarget.ES2020 },
-    }).outputText,
-  };
-};
-
 export default function ProblemSolve() {
-  const { id } = useParams();
-  const problemData = getProblemById(id ?? '1') ?? getProblemById(1);
+  const { slug } = useParams<{ slug: string }>();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const { user } = useAuth();
 
-  const [language, setLanguage] = useState("typescript");
-  const [code, setCode] = useState(defaultCodeTemplates["typescript"]);
+  const [language, setLanguage] = useState<TemplateLanguage>("python");
+  const [code, setCode] = useState("");
   const [activeTab, setActiveTab] = useState("description");
   const [showHints, setShowHints] = useState(false);
-  const [output, setOutput] = useState<string | null>(null);
-  const [isRunning, setIsRunning] = useState(false);
+  const [runResults, setRunResults] = useState<RunResponse["results"] | null>(null);
+  const [submissionResult, setSubmissionResult] = useState<Submission | null>(null);
+  const [outputError, setOutputError] = useState<string | null>(null);
 
-  if (!problemData) {
+  const { data: problemData, isLoading, isError, error } = useQuery({
+    queryKey: ["problem", slug],
+    queryFn: () => apiFetch<ProblemDetail>(`/api/problems/${encodeURIComponent(slug ?? "")}`),
+    enabled: Boolean(slug),
+  });
+  const { data: submissions = [], isLoading: submissionsLoading } = useQuery({
+    queryKey: ["problem-submissions", slug],
+    queryFn: () => apiFetch<Submission[]>(`/api/problems/${encodeURIComponent(slug ?? "")}/submissions`),
+    enabled: Boolean(slug && user),
+  });
+
+  useEffect(() => {
+    if (problemData) {
+      const timeout = window.setTimeout(() => {
+        setCode(problemData.templates[language] ?? "");
+      });
+      return () => window.clearTimeout(timeout);
+    }
+  }, [problemData, language]);
+
+  const requireLogin = () => {
+    if (!localStorage.getItem("access_token")) {
+      navigate("/login");
+      return false;
+    }
+    return true;
+  };
+
+  const runMutation = useMutation({
+    mutationFn: () => apiFetch<RunResponse>(`/api/problems/${slug}/run`, {
+      method: "POST",
+      body: JSON.stringify({ language, code }),
+    }),
+    onMutate: () => {
+      setRunResults(null);
+      setSubmissionResult(null);
+      setOutputError(null);
+    },
+    onSuccess: (response) => setRunResults(response.results),
+    onError: (error) => setOutputError(error instanceof Error ? error.message : String(error)),
+  });
+
+  const submitMutation = useMutation({
+    mutationFn: async () => {
+      const created = await apiFetch<SubmissionCreated>(`/api/problems/${slug}/submit`, {
+        method: "POST",
+        body: JSON.stringify({ language, code }),
+      });
+
+      const startedAt = Date.now();
+      while (Date.now() - startedAt < 60_000) {
+        const submission = await apiFetch<Submission>(`/api/submissions/${created.submission_id}`);
+        if (submission.verdict !== "Pending") return submission;
+        await new Promise((resolve) => window.setTimeout(resolve, 700));
+      }
+
+      throw new Error("Submission timed out while waiting for a verdict.");
+    },
+    onMutate: () => {
+      setRunResults(null);
+      setSubmissionResult(null);
+      setOutputError(null);
+    },
+    onSuccess: (submission) => {
+      setSubmissionResult(submission);
+      void queryClient.invalidateQueries({ queryKey: ["problems"] });
+    },
+    onError: (error) => setOutputError(error instanceof Error ? error.message : String(error)),
+  });
+
+  const isRunning = runMutation.isPending || submitMutation.isPending;
+
+  if (isLoading) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-background px-6 text-center">
+        <p className="text-muted-foreground">Loading problem...</p>
+      </div>
+    );
+  }
+
+  if (isError || !problemData) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-background px-6 text-center">
         <div>
           <h1 className="text-2xl font-bold">Problem not found</h1>
-          <p className="mt-2 text-muted-foreground">The selected problem no longer exists.</p>
+          <p className="mt-2 text-muted-foreground">
+            {error instanceof Error ? error.message : "The selected problem no longer exists."}
+          </p>
           <Button className="mt-4" asChild>
             <Link to="/problems">Back to problems</Link>
           </Button>
@@ -81,62 +153,15 @@ export default function ProblemSolve() {
   }
 
   const handleLanguageChange = (value: string) => {
-    setLanguage(value);
-    setCode(defaultCodeTemplates[value]);
+    setLanguage(value as TemplateLanguage);
   };
 
-  const handleRun = async () => {
-    setIsRunning(true);
-    setOutput("Running...");
-
-    try {
-      const remoteCode = prepareRemoteCode(code, language);
-      const response = await fetch("/api/run", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(remoteCode),
-      });
-
-      if (!response.ok) {
-        throw new Error(await response.text());
-      }
-
-      const { token } = await response.json() as { token?: string };
-      if (!token) throw new Error("The runner did not return a submission token.");
-
-      for (let attempt = 0; attempt < 20; attempt += 1) {
-        await new Promise((resolve) => setTimeout(resolve, 500));
-        const resultResponse = await fetch(`/api/run/${token}`);
-        if (!resultResponse.ok) throw new Error(await resultResponse.text());
-
-        const result = await resultResponse.json() as {
-          done: boolean;
-          compile_output?: string;
-          stderr?: string;
-          stdout?: string;
-          status?: string;
-        };
-
-        if (result.done) {
-          setOutput(result.compile_output || result.stderr || result.stdout || result.status || "No output.");
-          return;
-        }
-      }
-
-      setOutput("Execution timed out while waiting for the runner.");
-    } catch (error) {
-      setOutput(`Runner error: ${error instanceof Error ? error.message : String(error)}`);
-    } finally {
-      setIsRunning(false);
-    }
+  const handleRun = () => {
+    if (requireLogin()) runMutation.mutate();
   };
 
   const handleSubmit = () => {
-    setIsRunning(true);
-    setTimeout(() => {
-      setOutput("Submitting solution...\n\n🎉 Accepted!\n\nRuntime: 72 ms (beats 85%)\nMemory: 42.5 MB (beats 70%)");
-      setIsRunning(false);
-    }, 2000);
+    if (requireLogin()) submitMutation.mutate();
   };
 
   return (
@@ -209,8 +234,6 @@ export default function ProblemSolve() {
                 </div>
                 <span>•</span>
                 <span>{problemData.topic}</span>
-                <span>•</span>
-                <span>{problemData.acceptance} acceptance</span>
               </div>
 
               {/* Description */}
@@ -250,7 +273,7 @@ export default function ProblemSolve() {
                   {problemData.constraints.map((constraint, i) => (
                     <li key={i} className="flex items-center gap-2">
                       <span className="h-1.5 w-1.5 rounded-full bg-muted-foreground" />
-                      <code>{constraint}</code>
+                      <code>{String(constraint)}</code>
                     </li>
                   ))}
                 </ul>
@@ -275,7 +298,7 @@ export default function ProblemSolve() {
                         className="rounded-lg border border-accent/20 bg-accent-soft p-3 text-sm"
                       >
                         <span className="font-medium">Hint {i + 1}: </span>
-                        {hint}
+                        {String(hint)}
                       </div>
                     ))}
                   </div>
@@ -288,7 +311,32 @@ export default function ProblemSolve() {
             </TabsContent>
 
             <TabsContent value="submissions" className="m-0 p-6">
-              <p className="text-muted-foreground">Your submission history will appear here.</p>
+              {!user && <p className="text-muted-foreground">Sign in to view your submissions.</p>}
+              {user && submissionsLoading && <p className="text-muted-foreground">Loading submissions...</p>}
+              {user && !submissionsLoading && submissions.length === 0 && <p className="text-muted-foreground">No submissions yet.</p>}
+              {user && submissions.length > 0 && (
+                <div className="overflow-hidden rounded-lg border border-border-subtle">
+                  <table className="w-full text-left text-sm">
+                    <thead className="bg-muted/50 text-muted-foreground">
+                      <tr><th className="p-3">Verdict</th><th className="p-3">Language</th><th className="p-3">Runtime</th><th className="p-3">Memory</th><th className="p-3">Time</th></tr>
+                    </thead>
+                    <tbody className="divide-y divide-border-subtle">
+                      {submissions.map((submission) => (
+                        <tr key={submission.id} className="cursor-pointer hover:bg-secondary/50" onClick={() => {
+                          if (submission.code) setCode(submission.code);
+                          setLanguage(submission.language as TemplateLanguage);
+                        }}>
+                          <td className={`p-3 font-medium ${submission.verdict === "Accepted" ? "text-success" : submission.verdict === "Pending" ? "text-muted-foreground" : "text-destructive"}`}>{submission.verdict}</td>
+                          <td className="p-3 uppercase">{submission.language}</td>
+                          <td className="p-3">{submission.runtime_ms ?? "-"} ms</td>
+                          <td className="p-3">{submission.memory_kb ?? "-"} KB</td>
+                          <td className="p-3">{new Date(submission.created_at).toLocaleString()}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </TabsContent>
           </Tabs>
         </div>
@@ -302,14 +350,12 @@ export default function ProblemSolve() {
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="typescript">TypeScript</SelectItem>
-                <SelectItem value="javascript">JavaScript</SelectItem>
                 <SelectItem value="python">Python</SelectItem>
                 <SelectItem value="java">Java</SelectItem>
                 <SelectItem value="cpp">C++</SelectItem>
               </SelectContent>
             </Select>
-            <Button variant="ghost" size="sm" onClick={() => setCode(defaultCodeTemplates[language])}>
+            <Button variant="ghost" size="sm" onClick={() => setCode(problemData.templates[language] ?? "")}>
               <RotateCcw className="mr-2 h-4 w-4" />
               Reset
             </Button>
@@ -333,9 +379,35 @@ export default function ProblemSolve() {
           </div>
 
           {/* Output Panel */}
-          {output && (
+          {(runResults || submissionResult || outputError || isRunning) && (
             <div className="h-40 overflow-auto border-t border-border-subtle bg-code-bg p-4">
-              <pre className="font-mono text-sm whitespace-pre-wrap">{output}</pre>
+              {isRunning && <p className="font-mono text-sm">Running...</p>}
+              {outputError && <p className="font-mono text-sm text-destructive">{outputError}</p>}
+              {runResults && (
+                <div className="space-y-4 font-mono text-sm">
+                  {runResults.map((result, index) => (
+                    <div key={index} className="space-y-1">
+                      <p className={result.passed === true ? "text-success" : result.passed === false ? "text-destructive" : "text-foreground"}>
+                        Test Case {index + 1}: {result.passed === true ? "Passed" : result.passed === false ? "Failed" : result.status}
+                      </p>
+                      {result.stdout && <p>stdout: {result.stdout}</p>}
+                      {result.expected_output && <p>expected: {result.expected_output}</p>}
+                      {result.stderr && <p className="text-destructive">stderr: {result.stderr}</p>}
+                      {result.compile_output && <p className="text-destructive">compile: {result.compile_output}</p>}
+                    </div>
+                  ))}
+                </div>
+              )}
+              {submissionResult && (
+                <div className="space-y-2 font-mono text-sm">
+                  <p className={submissionResult.verdict === "Accepted" ? "text-success" : "text-destructive"}>
+                    {submissionResult.verdict}
+                  </p>
+                  <p>Tests: {submissionResult.passed_count}/{submissionResult.total_count}</p>
+                  <p>Runtime: {submissionResult.runtime_ms ?? "-"} ms</p>
+                  <p>Memory: {submissionResult.memory_kb ?? "-"} KB</p>
+                </div>
+              )}
             </div>
           )}
 
