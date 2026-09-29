@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import Editor from '@monaco-editor/react';
+import ts from 'typescript';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import {
@@ -28,36 +29,30 @@ import {
 import { getProblemById } from '@/data/app-data';
 
 const defaultCodeTemplates: Record<string, string> = {
-  typescript: `function twoSum(nums: number[], target: number): number[] {
-  // Write your solution here
-  return [];
-}`,
-  javascript: `function twoSum(nums, target) {
-  // Write your solution here
-  return [];
-}`,
-  python: `def two_sum(nums, target):
-    # Write your solution here
-    return []`,
-  java: `class Solution {
-    public int[] twoSum(int[] nums, int target) {
-        // Write your solution here
-        return new int[]{};
-    }
-}`,
-  cpp: `class Solution {
-public:
-    vector<int> twoSum(vector<int>& nums, int target) {
-        // Write your solution here
-        return {};
-    }
-};`,
+  typescript: `// Your code goes here`,
+  javascript: `// Your code goes here`,
+  python: `# Your code goes here`,
+  java: `// Your code goes here`,
+  cpp: `// Your code goes here`,
 };
 
 const difficultyColors = {
   easy: "bg-success-soft text-difficulty-easy",
   medium: "bg-accent-soft text-difficulty-medium",
   hard: "bg-destructive/10 text-difficulty-hard",
+};
+
+const prepareRemoteCode = (source: string, language: string) => {
+  if (language !== "typescript") {
+    return { language, code: source };
+  }
+
+  return {
+    language: "javascript",
+    code: ts.transpileModule(source, {
+      compilerOptions: { module: ts.ModuleKind.None, target: ts.ScriptTarget.ES2020 },
+    }).outputText,
+  };
 };
 
 export default function ProblemSolve() {
@@ -90,12 +85,50 @@ export default function ProblemSolve() {
     setCode(defaultCodeTemplates[value]);
   };
 
-  const handleRun = () => {
+  const handleRun = async () => {
     setIsRunning(true);
-    setTimeout(() => {
-      setOutput("Running test cases...\n\nTest Case 1: ✓ Passed\nTest Case 2: ✓ Passed\nTest Case 3: ✓ Passed\n\nAll test cases passed!");
+    setOutput("Running...");
+
+    try {
+      const remoteCode = prepareRemoteCode(code, language);
+      const response = await fetch("/api/run", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(remoteCode),
+      });
+
+      if (!response.ok) {
+        throw new Error(await response.text());
+      }
+
+      const { token } = await response.json() as { token?: string };
+      if (!token) throw new Error("The runner did not return a submission token.");
+
+      for (let attempt = 0; attempt < 20; attempt += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        const resultResponse = await fetch(`/api/run/${token}`);
+        if (!resultResponse.ok) throw new Error(await resultResponse.text());
+
+        const result = await resultResponse.json() as {
+          done: boolean;
+          compile_output?: string;
+          stderr?: string;
+          stdout?: string;
+          status?: string;
+        };
+
+        if (result.done) {
+          setOutput(result.compile_output || result.stderr || result.stdout || result.status || "No output.");
+          return;
+        }
+      }
+
+      setOutput("Execution timed out while waiting for the runner.");
+    } catch (error) {
+      setOutput(`Runner error: ${error instanceof Error ? error.message : String(error)}`);
+    } finally {
       setIsRunning(false);
-    }, 1500);
+    }
   };
 
   const handleSubmit = () => {
