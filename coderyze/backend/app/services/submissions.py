@@ -29,7 +29,11 @@ def compute_verdict(
     passed_count = 0
     failed_test_index = None
     verdict = "Accepted"
-    runtimes = [_runtime_ms(result.get("time")) for result in results]
+    runtimes = [
+        runtime
+        for result in results
+        if (runtime := _runtime_ms(result.get("time"))) is not None
+    ]
     memories = [result.get("memory") for result in results if result.get("memory") is not None]
 
     for index, expected_output in enumerate(expected_outputs):

@@ -1,7 +1,6 @@
-import asyncio
-import time
+import logging
 from datetime import datetime, timezone
-from typing import Annotated, Any
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
@@ -12,8 +11,8 @@ from app.database import AsyncSessionLocal, get_db
 from app.dependencies import get_current_user
 from app.models import Problem, ProblemStatus, Submission, User, UserProblemStatus
 from app.schemas import SubmissionHistoryResponse, SubmissionResponse
-from app.services.judge0 import Judge0Error, judge0_service
-from app.services.submissions import compute_verdict
+from app.services.judge0 import Judge0Error
+from app.services.judging import judge_submission
 
 
 router = APIRouter(prefix="/submissions", tags=["submissions"])
@@ -21,22 +20,8 @@ router = APIRouter(prefix="/submissions", tags=["submissions"])
 DatabaseSession = Annotated[AsyncSession, Depends(get_db)]
 CurrentUser = Annotated[User, Depends(get_current_user)]
 
-
-async def _poll_submission(tokens: list[str]) -> list[dict[str, Any]]:
-	deadline = time.monotonic() + 10
-	results_by_token: dict[str, dict[str, Any]] = {}
-
-	while time.monotonic() < deadline:
-		results = await judge0_service.get_batch(tokens)
-		results_by_token.update({result["token"]: result for result in results if result.get("token")})
-		if len(results_by_token) == len(tokens) and all(
-			isinstance(result.get("status"), dict) and result["status"].get("id", 0) > 2
-			for result in results_by_token.values()
-		):
-			break
-		await asyncio.sleep(min(0.25, max(0, deadline - time.monotonic())))
-
-	return [results_by_token.get(token, {}) for token in tokens]
+logger = logging.getLogger(__name__)
+INTERNAL_ERROR_MESSAGE = "The code execution service encountered an internal error."
 
 
 async def _update_status(
@@ -62,61 +47,61 @@ async def _update_status(
 
 
 async def process_submission(submission_id: int) -> None:
-	async with AsyncSessionLocal() as session:
-		submission = await session.get(Submission, submission_id)
-		if submission is None:
-			return
-		problem = await session.scalar(
-			select(Problem)
-			.options(selectinload(Problem.test_cases))
-			.where(Problem.id == submission.problem_id)
-		)
-		if problem is None:
-			return
-		test_cases = list(problem.test_cases)
-		language = submission.language
-		code = submission.code
-		time_limit_ms = problem.time_limit_ms
-		memory_limit_kb = problem.memory_limit_kb
-
-	items = [
-		{
-			"language": language,
-			"source_code": code,
-			"stdin": test_case.input,
-			"cpu_time_limit": time_limit_ms / 1000,
-			"memory_limit": memory_limit_kb,
-		}
-		for test_case in test_cases
-	]
-
 	try:
-		tokens = await judge0_service.create_batch(items)
-		results = await _poll_submission(tokens)
-		summary = compute_verdict(
-			results,
-			[test_case.expected_output for test_case in test_cases],
-		)
-		verdict, passed_count, total_count, failed_index, runtime_ms, memory_kb = summary
-	except Judge0Error:
-		verdict = "Runtime Error"
-		passed_count = 0
-		total_count = len(test_cases)
-		failed_index = 0 if test_cases else None
-		runtime_ms = None
-		memory_kb = None
+		async with AsyncSessionLocal() as session:
+			submission = await session.get(Submission, submission_id)
+			if submission is None:
+				return
+			problem = await session.scalar(
+				select(Problem)
+				.options(selectinload(Problem.test_cases))
+				.where(Problem.id == submission.problem_id)
+			)
+			if problem is None:
+				raise RuntimeError("Problem for submission was not found")
+			test_cases = list(problem.test_cases)
+			language = submission.language
+			code = submission.code
+			time_limit_ms = problem.time_limit_ms
+			memory_limit_kb = problem.memory_limit_kb
 
-	async with AsyncSessionLocal.begin() as session:
-		submission = await session.get(Submission, submission_id)
-		if submission is None:
-			return
-		submission.verdict = verdict
-		submission.passed_count = passed_count
-		submission.total_count = total_count
-		submission.failed_test_index = failed_index
-		submission.runtime_ms = runtime_ms
-		submission.memory_kb = memory_kb
-		await _update_status(session, submission, verdict)
+		outcome = await judge_submission(
+			language=language,
+			code=code,
+			tests=test_cases,
+			time_limit_ms=time_limit_ms,
+			memory_limit_kb=memory_limit_kb,
+		)
+		async with AsyncSessionLocal.begin() as session:
+			submission = await session.get(Submission, submission_id)
+			if submission is None:
+				return
+			submission.verdict = outcome.verdict
+			submission.passed_count = outcome.passed_count
+			submission.total_count = outcome.total_count
+			submission.failed_test_index = outcome.failed_test_index
+			submission.runtime_ms = outcome.runtime_ms
+			submission.memory_kb = outcome.memory_kb
+			submission.error_message = outcome.error_message
+			await _update_status(session, submission, outcome.verdict)
+	except Judge0Error:
+		logger.exception("Judge0 failed while processing submission %s", submission_id)
+		await _save_internal_error(submission_id)
+	except Exception:
+		logger.exception("Unexpected error while processing submission %s", submission_id)
+		await _save_internal_error(submission_id)
+
+
+async def _save_internal_error(submission_id: int) -> None:
+	try:
+		async with AsyncSessionLocal.begin() as session:
+			submission = await session.get(Submission, submission_id)
+			if submission is None:
+				return
+			submission.verdict = "Internal Error"
+			submission.error_message = INTERNAL_ERROR_MESSAGE
+	except Exception:
+		logger.exception("Failed to persist internal error for submission %s", submission_id)
 
 
 @router.get("/{submission_id}", response_model=SubmissionResponse)

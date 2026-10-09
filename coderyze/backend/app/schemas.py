@@ -93,6 +93,7 @@ class SubmissionResponse(APIModel):
     passed_count: int
     total_count: int
     failed_test_index: int | None
+    error_message: str | None
     created_at: Any
 
 
@@ -166,18 +167,3 @@ class DashboardResponse(BaseModel):
     xp_to_next: int
     recommended_problems: list[DashboardProblem]
     recent_activity: list[DashboardActivity]
-
-
-class LeaderboardEntry(BaseModel):
-    rank: int
-    name: str
-    college: str
-    solved: int
-    streak: int
-    rating: int
-    change: int
-
-
-class LeaderboardResponse(BaseModel):
-    global_entries: list[LeaderboardEntry]
-    weekly_entries: list[LeaderboardEntry]

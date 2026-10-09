@@ -1,4 +1,5 @@
 import asyncio
+import logging
 import time
 from typing import Annotated, Any
 
@@ -29,6 +30,7 @@ from app.rate_limit import limiter
 
 
 router = APIRouter(prefix="/problems", tags=["problems"])
+logger = logging.getLogger(__name__)
 
 DatabaseSession = Annotated[AsyncSession, Depends(get_db)]
 CurrentUser = Annotated[User, Depends(get_current_user)]
@@ -45,6 +47,11 @@ def _status_description(result: dict[str, Any]) -> str:
 	if isinstance(status, dict):
 		return str(status.get("description", "Unknown"))
 	return str(status or "Unknown")
+
+
+def _status_id(result: dict[str, Any]) -> int | None:
+	status = result.get("status")
+	return status.get("id") if isinstance(status, dict) else None
 
 
 def _matches_expected(stdout: str, expected_output: str, result: dict[str, Any]) -> bool:
@@ -202,49 +209,56 @@ async def run_problem(
 	if not cases:
 		return RunResponse(results=[])
 
-	items = [
-		{
+	def make_item(case: dict[str, Any]) -> dict[str, Any]:
+		return {
 			"language": body.language.value,
 			"source_code": body.code,
 			"stdin": case["stdin"],
 			"cpu_time_limit": problem.time_limit_ms / 1000,
 			"memory_limit": problem.memory_limit_kb,
 		}
-		for case in cases
-	]
 
-	try:
-		tokens = await judge0_service.create_batch(items)
-		results_by_token = await _poll_batch(judge0_service, tokens)
-	except Judge0Error as error:
-		raise HTTPException(status_code=502, detail=str(error)) from error
-
-	results = []
-	for case, token in zip(cases, tokens, strict=True):
-		result = results_by_token.get(token, {})
+	def make_result(case: dict[str, Any], result: dict[str, Any]) -> RunCaseResult:
 		stdout = result.get("stdout", "")
 		expected_output = case["expected_output"]
-		results.append(
-			RunCaseResult(
-				status=_status_description(result) if result else "Execution timed out",
-				stdout=stdout,
-				stderr=result.get("stderr", ""),
-				compile_output=result.get("compile_output", ""),
-				time=result.get("time"),
-				memory=result.get("memory"),
-				expected_output=expected_output,
-				passed=(
-					_matches_expected(stdout, expected_output, result)
-					if expected_output is not None
-					else None
-				),
-			)
+		return RunCaseResult(
+			status=_status_description(result) if result else "Execution timed out",
+			stdout=stdout,
+			stderr=result.get("stderr", ""),
+			compile_output=result.get("compile_output", ""),
+			time=result.get("time"),
+			memory=result.get("memory"),
+			expected_output=expected_output,
+			passed=(
+				_matches_expected(stdout, expected_output, result)
+				if expected_output is not None
+				else None
+			),
 		)
 
+	try:
+		first_tokens = await judge0_service.create_batch([make_item(cases[0])])
+		first_results_by_token = await _poll_batch(judge0_service, first_tokens)
+		first_judge_result = first_results_by_token.get(first_tokens[0], {})
+		first_result = make_result(cases[0], first_judge_result)
+		if _status_id(first_judge_result) == 6:
+			return RunResponse(results=[first_result])
+
+		results = [first_result]
+		remaining_cases = cases[1:]
+		if remaining_cases:
+			tokens = await judge0_service.create_batch([make_item(case) for case in remaining_cases])
+			results_by_token = await _poll_batch(judge0_service, tokens)
+			results.extend(
+				make_result(case, results_by_token.get(token, {}))
+				for case, token in zip(remaining_cases, tokens, strict=True)
+			)
+	except Judge0Error as error:
+		raise HTTPException(status_code=502, detail=str(error)) from error
 	return RunResponse(results=results)
 
 
-@router.post("/{slug}/submit", response_model=SubmissionCreated, status_code=status.HTTP_202_ACCEPTED)
+@router.post("/{slug}/submit", response_model=SubmissionCreated, status_code=status.HTTP_200_OK)
 @limiter.limit("10/minute", key_func=user_rate_limit_key)
 async def create_submission(
 	request: Request,
@@ -267,7 +281,15 @@ async def create_submission(
 		code=body.code,
 	)
 	db.add(submission)
-	await db.commit()
-	await db.refresh(submission)
+	try:
+		await db.commit()
+		await db.refresh(submission)
+	except Exception:
+		logger.exception("Failed to create submission for problem %s", slug)
+		try:
+			await db.rollback()
+		except Exception:
+			logger.exception("Failed to rollback submission creation for problem %s", slug)
+		raise HTTPException(status_code=500, detail="Unable to create submission") from None
 	background_tasks.add_task(process_submission, submission.id)
 	return SubmissionCreated(submission_id=submission.id)

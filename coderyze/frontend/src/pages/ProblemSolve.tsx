@@ -380,12 +380,20 @@ export default function ProblemSolve() {
 
           {/* Output Panel */}
           {(runResults || submissionResult || outputError || isRunning) && (
-            <div className="h-40 overflow-auto border-t border-border-subtle bg-code-bg p-4">
+            <div className="max-h-64 min-h-24 overflow-y-auto border-t border-border-subtle bg-code-bg p-4">
               {isRunning && <p className="font-mono text-sm">Running...</p>}
               {outputError && <p className="font-mono text-sm text-destructive">{outputError}</p>}
+              {runResults?.length === 1 && runResults[0].status === "Compilation Error" && (
+                <div className="space-y-2">
+                  <p className="font-medium text-destructive">Compilation Error</p>
+                  <pre className="whitespace-pre-wrap font-mono text-sm text-destructive">
+                    {runResults[0].compile_output || runResults[0].stderr || runResults[0].status}
+                  </pre>
+                </div>
+              )}
               {runResults && (
                 <div className="space-y-4 font-mono text-sm">
-                  {runResults.map((result, index) => (
+                  {!(runResults.length === 1 && runResults[0].status === "Compilation Error") && runResults.map((result, index) => (
                     <div key={index} className="space-y-1">
                       <p className={result.passed === true ? "text-success" : result.passed === false ? "text-destructive" : "text-foreground"}>
                         Test Case {index + 1}: {result.passed === true ? "Passed" : result.passed === false ? "Failed" : result.status}
@@ -404,8 +412,21 @@ export default function ProblemSolve() {
                     {submissionResult.verdict}
                   </p>
                   <p>Tests: {submissionResult.passed_count}/{submissionResult.total_count}</p>
-                  <p>Runtime: {submissionResult.runtime_ms ?? "-"} ms</p>
-                  <p>Memory: {submissionResult.memory_kb ?? "-"} KB</p>
+                  {submissionResult.verdict === "Wrong Answer" && submissionResult.failed_test_index !== null && (
+                    <p>Failed on test {submissionResult.failed_test_index + 1}</p>
+                  )}
+                  {submissionResult.verdict === "Internal Error" ? (
+                    <p className="font-sans text-muted-foreground">Something went wrong on our side. Please try again.</p>
+                  ) : null}
+                  {["Compilation Error", "Runtime Error", "Time Limit Exceeded"].includes(submissionResult.verdict) && submissionResult.error_message && (
+                    <pre className="whitespace-pre-wrap font-mono text-sm">{submissionResult.error_message}</pre>
+                  )}
+                  {submissionResult.verdict === "Accepted" && (
+                    <>
+                      <p>Runtime: {submissionResult.runtime_ms ?? "-"} ms</p>
+                      <p>Memory: {submissionResult.memory_kb ?? "-"} KB</p>
+                    </>
+                  )}
                 </div>
               )}
             </div>

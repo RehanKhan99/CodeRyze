@@ -43,7 +43,7 @@ class Judge0Service:
             "POST",
             "/submissions/batch",
             params={"base64_encoded": "true"},
-            json=submissions,
+            json={"submissions": submissions},
         )
 
         payload = response.json()
@@ -98,8 +98,10 @@ class Judge0Service:
                 f"Judge0 is unreachable at {self.base_url}: {error}"
             ) from error
         except httpx.HTTPStatusError as error:
+            response_detail = error.response.text[:500]
             raise Judge0Error(
-                f"Judge0 returned HTTP {error.response.status_code} for {method} {path}"
+                f"Judge0 returned HTTP {error.response.status_code} for {method} {path}: "
+                f"{response_detail}"
             ) from error
 
     @staticmethod

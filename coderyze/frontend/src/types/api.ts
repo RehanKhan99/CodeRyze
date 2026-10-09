@@ -61,6 +61,7 @@ export interface Submission {
   passed_count: number;
   total_count: number;
   failed_test_index: number | null;
+  error_message: string | null;
   created_at: string;
   code?: string;
 }

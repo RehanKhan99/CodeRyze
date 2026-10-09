@@ -39,3 +39,13 @@ def test_compute_verdict_maps_judge0_failure_statuses():
     assert compute_verdict([result(6)], expected)[0] == "Compilation Error"
     assert compute_verdict([result(5)], expected)[0] == "Time Limit Exceeded"
     assert compute_verdict([result(7)], expected)[0] == "Runtime Error"
+
+
+def test_compute_verdict_ignores_missing_runtime_values():
+    verdict = compute_verdict(
+        [result(3, "ok", time=None), result(3, "ok", time="0.02")],
+        ["ok", "ok"],
+    )
+
+    assert verdict[0] == "Accepted"
+    assert verdict[4] == 20
