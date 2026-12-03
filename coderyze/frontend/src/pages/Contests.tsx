@@ -36,23 +36,22 @@ const difficultyColors = {
   advanced: "bg-destructive/10 text-difficulty-hard",
 };
 
-const Countdown = ({ targetDate }: { targetDate: Date }) => {
-  const [timeLeft, setTimeLeft] = useState({ hours: 0, minutes: 0, seconds: 0 });
+const Countdown = () => {
+  const [secondsLeft, setSecondsLeft] = useState(2 * 60 * 60);
 
   useEffect(() => {
     const timer = setInterval(() => {
-      const now = new Date().getTime();
-      const distance = targetDate.getTime() - now;
-
-      setTimeLeft({
-        hours: Math.floor((distance % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60)),
-        minutes: Math.floor((distance % (1000 * 60 * 60)) / (1000 * 60)),
-        seconds: Math.floor((distance % (1000 * 60)) / 1000),
-      });
+      setSecondsLeft((remaining) => Math.max(remaining - 1, 0));
     }, 1000);
 
     return () => clearInterval(timer);
-  }, [targetDate]);
+  }, []);
+
+  const timeLeft = {
+    hours: Math.floor(secondsLeft / 3600),
+    minutes: Math.floor((secondsLeft % 3600) / 60),
+    seconds: secondsLeft % 60,
+  };
 
   return (
     <div className="flex items-center gap-2">
@@ -185,7 +184,7 @@ export default function Contests() {
               </div>
               <div className="flex flex-col items-start gap-4 md:items-end">
                 <div className="text-sm text-muted-foreground">Time Remaining</div>
-                <Countdown targetDate={new Date(Date.now() + 2 * 60 * 60 * 1000)} />
+                <Countdown />
                 <Button size="lg" variant="hero">
                   Enter Contest
                   <ArrowRight className="h-5 w-5" />

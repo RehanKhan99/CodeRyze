@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
 import { ArrowRight, BookOpen, CheckCircle2, Code2, Flame, Target, TrendingUp } from 'lucide-react';
 import { apiFetch } from '@/lib/api';
-import { useAuth } from '@/contexts/AuthContext';
+import { useAuth } from '@/hooks/use-auth';
 import type { DashboardResponse } from '@/types/api';
 
 const difficultyColors = {

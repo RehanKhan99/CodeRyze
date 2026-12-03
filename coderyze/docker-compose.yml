@@ -4,7 +4,7 @@ services:
     environment:
       POSTGRES_DB: coderyze
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
+      POSTGRES_PASSWORD: postgres # change this in production
     volumes:
       - postgres_data:/var/lib/postgresql/data
     ports:

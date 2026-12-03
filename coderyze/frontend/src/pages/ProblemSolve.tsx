@@ -27,7 +27,7 @@ import {
   Settings,
 } from 'lucide-react';
 import { apiFetch } from '@/lib/api';
-import { useAuth } from '@/contexts/AuthContext';
+import { useAuth } from '@/hooks/use-auth';
 import type {
   ProblemDetail,
   RunResponse,

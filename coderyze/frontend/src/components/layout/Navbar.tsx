@@ -3,7 +3,7 @@ import { Button } from '@/components/ui/button';
 import { Code2, LogOut, Menu, X } from 'lucide-react';
 import { useState } from 'react';
 import { cn } from '@/lib/utils';
-import { useAuth } from '@/contexts/AuthContext';
+import { useAuth } from '@/hooks/use-auth';
 
 const navLinks = [
   { href: '/problems', label: 'Problems' },
